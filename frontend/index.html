@@ -1003,6 +1003,8 @@
                     loadPortfolio();
                 } else if (pageId === 'stats') {
                     loadPlatformStats();
+                } else if (pageId === 'agent') {
+                    loadAgentLogs();
                 }
             }
         }
@@ -1879,6 +1881,32 @@
             } catch (err) {
                 console.error(err);
                 showNotification("Error communicating with agent", "error");
+            }
+        }
+
+        async function loadAgentLogs() {
+            if (!currentAccount) return;
+            try {
+                const response = await fetch(`${API_URL}/api/portfolio/${currentAccount}`);
+                const data = await response.json();
+                if (data.success && data.investments) {
+                    const agentInvestments = data.investments.filter(inv => inv.isAgentAction);
+                    const logContainer = document.getElementById('agentLogs');
+                    let logHTML = '> AI Agent initialized...<br>> Waiting for qualifying invoices...<br>';
+                    
+                    if (data.agentConfig) {
+                        logHTML += `> Current config: ${data.agentConfig.active ? 'ACTIVE' : 'PAUSED'} | Min Grade: ${data.agentConfig.minGrade} | Max: ${data.agentConfig.maxAmount} ETH<br>`;
+                    }
+                    
+                    agentInvestments.forEach(inv => {
+                        logHTML += `<br><span class="text-emerald-400">> [SUCCESS] Auto-funded ${inv.financingAmount} ETH into invoice!</span>`;
+                    });
+                    
+                    logContainer.innerHTML = logHTML;
+                    logContainer.scrollTop = logContainer.scrollHeight;
+                }
+            } catch (err) {
+                console.error("Failed to load logs:", err);
             }
         }
 
