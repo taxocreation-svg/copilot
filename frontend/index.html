@@ -237,10 +237,12 @@
           <button onclick="showPage('portfolio')" class="hover:text-blue-600 cursor-pointer transition-colors">My Portfolio</button>
           <button onclick="showPage('create')" class="hover:text-blue-600 cursor-pointer transition-colors">Create Invoice</button>
           <button onclick="showPage('stats')" class="hover:text-blue-600 cursor-pointer transition-colors">Platform Stats</button>
+          <button onclick="showPage('agent')" class="hover:text-emerald-600 cursor-pointer transition-colors font-bold text-emerald-500">AI Agent</button>
         </div>
 
         <div class="flex gap-3">
             <div id="walletInfo" class="hidden items-center gap-2">
+                <span id="kycBadge" class="hidden text-xs px-2 py-1 bg-purple-100 text-purple-700 rounded-full font-bold">KYC Verified</span>
                 <div class="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></div>
                 <span class="text-sm text-gray-600" id="accountAddress"></span>
             </div>
@@ -481,16 +483,16 @@
                                 <div>
                                     <label class="block text-sm font-medium text-gray-700 mb-2">Document Hash (IPFS)</label>
                                     <input type="text" id="documentHash" placeholder="Qm..." 
-                                           class="w-full border border-gray-200 rounded-lg px-4 py-3" 
-                                           value="QmSampleHash123" required>
+                                           class="w-full pl-10 border border-gray-200 rounded-lg px-4 py-3 focus:ring-2 focus:ring-blue-500 outline-none transition-all">
                                 </div>
-                                
-                                <div>
-                                    <label class="block text-sm font-medium text-gray-700 mb-2">Risk Score (1-1000)</label>
-                                    <input type="number" id="riskScore" min="1" max="1000" value="500"
-                                           class="w-full border border-gray-200 rounded-lg px-4 py-3" required>
-                                </div>
-                                
+                            </div>
+                        </div>
+                        
+                        <div class="mt-4 p-4 bg-blue-50 rounded-lg border border-blue-100">
+                            <p class="text-sm text-blue-800"><i data-lucide="bot" class="inline w-4 h-4 mr-1"></i> <strong>AI Risk Assessment:</strong> Our AI will automatically analyze your on-chain wallet history and platform reputation to generate an accurate Risk Grade and SHAP Analysis.</p>
+                        </div>
+
+                        <div class="border-t border-gray-100 pt-6">
                                 <div>
                                     <label class="block text-sm font-medium text-gray-700 mb-2">Terms & Conditions</label>
                                     <div class="space-y-2">
@@ -651,6 +653,51 @@
                             </tr>
                         </tbody>
                     </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- AI Trading Agent Page -->
+        <div id="agent" class="page page-transition hidden container mx-auto px-4 py-8">
+            <div class="mb-8">
+                <h2 class="text-3xl font-bold text-gray-900 mb-2">Autonomous AI Trading Agent</h2>
+                <p class="text-gray-600">Configure your personal AI agent to automatically fund low-risk invoices.</p>
+            </div>
+            
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                <div class="lg:col-span-1 bg-white p-6 rounded-xl border border-gray-100 shadow-sm">
+                    <h3 class="text-xl font-bold mb-4 flex items-center"><i data-lucide="bot" class="w-5 h-5 mr-2 text-blue-600"></i> Agent Configuration</h3>
+                    <form id="agentForm" class="space-y-4" onsubmit="saveAgentConfig(event)">
+                        <div>
+                            <label class="flex items-center space-x-2 p-3 bg-gray-50 rounded-lg border border-gray-200 cursor-pointer hover:bg-gray-100">
+                                <input type="checkbox" id="agentActive" class="rounded border-gray-300 text-blue-600 focus:ring-blue-500 w-5 h-5">
+                                <span class="font-bold text-gray-900">Enable Autonomous Agent</span>
+                            </label>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Minimum Accepted AI Risk Grade</label>
+                            <select id="agentMinGrade" class="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                                <option value="A">Grade A (Low Risk)</option>
+                                <option value="B">Grade B (Moderate Risk)</option>
+                                <option value="C">Grade C (Higher Risk)</option>
+                                <option value="D">Grade D (Highest Risk)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Maximum Investment per Invoice (ETH)</label>
+                            <input type="number" id="agentMaxAmount" step="0.01" value="1.0" class="w-full border border-gray-200 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <button type="submit" class="w-full btn-primary text-white py-3 rounded-lg font-medium shadow flex justify-center items-center">
+                            <i data-lucide="save" class="w-4 h-4 mr-2"></i> Save Configuration
+                        </button>
+                    </form>
+                </div>
+                <div class="lg:col-span-2 bg-white p-6 rounded-xl border border-gray-100 shadow-sm">
+                    <h3 class="text-xl font-bold mb-4 flex items-center"><i data-lucide="activity" class="w-5 h-5 mr-2 text-emerald-600"></i> Agent Activity Log</h3>
+                    <div class="bg-gray-900 text-green-400 p-4 rounded-lg font-mono text-sm h-64 overflow-y-auto" id="agentLogs">
+                        > AI Agent initialized...<br>
+                        > Waiting for qualifying invoices...
+                    </div>
                 </div>
             </div>
         </div>
@@ -891,6 +938,7 @@
                         if (accounts.length > 0) {
                             currentAccount = accounts[0];
                             updateWalletUI(currentAccount);
+                            loadPortfolio(); // Load user data on refresh
                             console.log('Auto-connected to wallet:', currentAccount);
                         }
                     } catch (error) {
@@ -1066,11 +1114,21 @@
                     
                     // Format risk stars (1000 = 10 stars)
                     const riskScore = invoice.riskScore || 500;
-                    const starCount = Math.floor(riskScore / 100);
-                    const riskStars = '★'.repeat(starCount) + '☆'.repeat(10 - starCount);
+                    const riskGrade = invoice.riskGrade || 'C';
+                    const gradeColors = { 'A': 'text-emerald-600 bg-emerald-100', 'B': 'text-blue-600 bg-blue-100', 'C': 'text-amber-600 bg-amber-100', 'D': 'text-red-600 bg-red-100' };
+                    const gColor = gradeColors[riskGrade] || gradeColors['C'];
+                    
+                    let explanationHTML = '';
+                    if (invoice.riskExplanation && invoice.riskExplanation.length > 0) {
+                        explanationHTML = invoice.riskExplanation.map(e => 
+                            `<div class="flex justify-between text-xs mb-1"><span>${e.factor}</span><span class="${e.type === 'positive' ? 'text-emerald-600' : 'text-red-600'} font-bold">${e.impact}</span></div>`
+                        ).join('');
+                    } else {
+                        explanationHTML = '<div class="text-xs text-gray-500">No SHAP analysis available.</div>';
+                    }
                     
                     invoicesHTML += `
-                        <div class="invoice-card ${status} bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
+                        <div class="invoice-card ${status} bg-white rounded-2xl border border-gray-100 shadow-sm p-6 flex flex-col">
                             <div class="flex justify-between items-start mb-4">
                                 <div>
                                     <h4 class="font-bold text-gray-900">Invoice #${invoice.invoiceNumber}</h4>
@@ -1087,9 +1145,15 @@
                                             <i data-lucide="user" class="w-4 h-4 text-gray-400 mr-2"></i>
                                             <span class="text-gray-600">MSME: ${invoice.msmeAddress?.substring(0, 8)}...</span>
                                         </div>
-                                        <div class="flex items-center text-sm">
-                                            <i data-lucide="shield" class="w-4 h-4 text-gray-400 mr-2"></i>
-                                            <span class="text-gray-600">Risk: ${riskScore} (${riskStars})</span>
+                                        <div class="mt-3 p-2 bg-gray-50 rounded border border-gray-100 w-full">
+                                            <div class="flex justify-between items-center mb-2">
+                                                <span class="text-xs font-bold text-gray-700"><i data-lucide="bot" class="w-3 h-3 inline"></i> AI Risk Grade</span>
+                                                <span class="px-2 py-0.5 rounded font-bold text-xs ${gColor}">Grade ${riskGrade} (${riskScore})</span>
+                                            </div>
+                                            <div class="border-t border-gray-200 pt-2 mt-1">
+                                                <div class="text-[10px] uppercase text-gray-500 font-bold mb-1">SHAP Explanation:</div>
+                                                ${explanationHTML}
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
@@ -1309,6 +1373,25 @@
                     });
                 } else {
                     myInvoicesHTML = '<p class="text-gray-500">No invoices created yet</p>';
+                }
+                
+                // Populate Agent UI if config exists
+                if (portfolio.agentConfig) {
+                    document.getElementById('agentActive').checked = portfolio.agentConfig.active;
+                    if (portfolio.agentConfig.minGrade) document.getElementById('agentMinGrade').value = portfolio.agentConfig.minGrade;
+                    if (portfolio.agentConfig.maxAmount) document.getElementById('agentMaxAmount').value = portfolio.agentConfig.maxAmount;
+                }
+
+                // Show KYC Status
+                if (portfolio.kycStatus === 'verified') {
+                    document.getElementById('kycBadge').classList.remove('hidden');
+                    myInvoicesHTML = `<div class="mb-4 text-emerald-700 bg-emerald-50 p-2 rounded text-sm"><i data-lucide="check-circle" class="w-4 h-4 inline mr-1"></i> KYC Verified</div>` + myInvoicesHTML;
+                } else {
+                    document.getElementById('kycBadge').classList.add('hidden');
+                    myInvoicesHTML = `<div class="mb-4 p-4 bg-purple-50 rounded-lg border border-purple-100 flex justify-between items-center">
+                        <span class="text-sm text-purple-800">Your account is not KYC verified. Required for creating invoices and investing.</span>
+                        <button onclick="verifyKYC()" class="bg-purple-600 text-white px-4 py-2 rounded-lg text-sm font-bold shadow hover:bg-purple-700 transition">Complete KYC</button>
+                    </div>` + myInvoicesHTML;
                 }
                 
                 document.getElementById('myInvoices').innerHTML = myInvoicesHTML;
@@ -1544,7 +1627,6 @@
             const invoiceNumber = document.getElementById('invoiceNumber').value;
             const description = document.getElementById('description').value;
             const documentHash = document.getElementById('documentHash').value;
-            const riskScore = document.getElementById('riskScore').value;
             
             // Validation
             if (!buyerAddress || !buyerAddress.startsWith('0x')) {
@@ -1578,7 +1660,6 @@
                         invoiceNumber,
                         description,
                         documentHash,
-                        riskScore: parseInt(riskScore),
                         msmeAddress: currentAccount
                     })
                 });
@@ -1747,6 +1828,60 @@
             });
         }
         
+        // New Feature Functions
+        async function verifyKYC() {
+            if (!currentAccount) return showNotification("Connect wallet first", "error");
+            try {
+                const res = await fetch(`${API_URL}/api/kyc/verify`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ address: currentAccount })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    showNotification("KYC Verification Successful!", "success");
+                    loadPortfolio();
+                } else {
+                    showNotification("KYC Failed", "error");
+                }
+            } catch (err) {
+                console.error(err);
+                showNotification("Error verifying KYC", "error");
+            }
+        }
+
+        async function saveAgentConfig(e) {
+            e.preventDefault();
+            if (!currentAccount) return showNotification("Connect wallet first", "error");
+            
+            const active = document.getElementById('agentActive').checked;
+            const minGrade = document.getElementById('agentMinGrade').value;
+            const maxAmount = parseFloat(document.getElementById('agentMaxAmount').value);
+            
+            try {
+                const res = await fetch(`${API_URL}/api/agent/config`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        investorAddress: currentAccount,
+                        rules: { active, minGrade, maxAmount }
+                    })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    showNotification("Agent Configuration Saved!", "success");
+                    const log = document.getElementById('agentLogs');
+                    log.innerHTML += `<br>> Updated config: ${active ? 'ACTIVE' : 'PAUSED'} | Min Grade: ${minGrade} | Max: ${maxAmount} ETH`;
+                    log.scrollTop = log.scrollHeight;
+                } else {
+                    showNotification("Error saving config", "error");
+                }
+            } catch (err) {
+                console.error(err);
+                showNotification("Error communicating with agent", "error");
+            }
+        }
+
         // Initialize on load
         window.addEventListener('load', () => {
             console.log('Page loaded, initializing...');

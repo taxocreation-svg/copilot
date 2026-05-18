@@ -1,4 +1,4 @@
-﻿// backend/server.js - Enhanced with real blockchain
+// backend/server.js - Enhanced with real blockchain
 const express = require("express");
 const cors = require("cors");
 const dotenv = require("dotenv");
@@ -82,6 +82,8 @@ const sampleInvoices = [
     dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
     status: "pending",
     riskScore: 750,
+    riskGrade: "B",
+    riskExplanation: [{factor: "Good past history", impact: "+50", type: "positive"}],
     description: "Web Development Services",
     documentHash: "QmSample1",
     createdAt: new Date().toISOString(),
@@ -97,6 +99,8 @@ const sampleInvoices = [
     dueDate: new Date(Date.now() + 45 * 24 * 60 * 60 * 1000).toISOString(),
     status: "funded",
     riskScore: 620,
+    riskGrade: "B",
+    riskExplanation: [],
     description: "Manufacturing Equipment",
     documentHash: "QmSample2",
     createdAt: new Date().toISOString(),
@@ -112,6 +116,8 @@ const sampleInvoices = [
     dueDate: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString(),
     status: "settled",
     riskScore: 850,
+    riskGrade: "A",
+    riskExplanation: [],
     description: "Consulting Services",
     documentHash: "QmSample3",
     createdAt: new Date().toISOString(),
@@ -123,7 +129,7 @@ const sampleUsers = [
   {
     address: "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
     type: "msme",
-    kycStatus: "verified",
+    kycStatus: "pending",
     totalInvested: 0,
     totalReturns: 0,
     createdAt: new Date().toISOString()
@@ -236,10 +242,126 @@ app.get("/api/invoices", (req, res) => {
   res.json(filteredInvoices.slice(0, 50)); // Limit to 50
 });
 
+// Complete KYC
+app.post("/api/kyc/verify", (req, res) => {
+  const { address } = req.body;
+  if (!address) return res.status(400).json({ error: "Address required" });
+  
+  let user = users.find(u => u.address.toLowerCase() === address.toLowerCase());
+  if (!user) {
+    user = {
+      address: address.toLowerCase(),
+      type: "investor",
+      kycStatus: "verified",
+      totalInvested: 0,
+      totalReturns: 0,
+      createdAt: new Date().toISOString()
+    };
+    users.push(user);
+  } else {
+    user.kycStatus = "verified";
+    user.updatedAt = new Date().toISOString();
+  }
+  
+  res.json({ success: true, message: "KYC Verified", user });
+});
+
+// Configure Autonomous Trading Agent
+app.post("/api/agent/config", (req, res) => {
+  const { investorAddress, rules } = req.body;
+  if (!investorAddress) return res.status(400).json({ error: "investorAddress required" });
+  
+  let user = users.find(u => u.address.toLowerCase() === investorAddress.toLowerCase());
+  if (!user) {
+    user = {
+      address: investorAddress.toLowerCase(),
+      type: "investor",
+      kycStatus: "pending",
+      agentConfig: rules,
+      totalInvested: 0,
+      totalReturns: 0,
+      createdAt: new Date().toISOString()
+    };
+    users.push(user);
+  } else {
+    user.agentConfig = rules;
+  }
+  res.json({ success: true, agentConfig: user.agentConfig });
+});
+
+async function calculateAIRisk(buyerAddress, amount) {
+    let balance = 0;
+    let nonce = 0;
+    
+    if (isBlockchainConnected && web3 && web3.utils.isAddress(buyerAddress)) {
+        try {
+            const balanceWei = await web3.eth.getBalance(buyerAddress);
+            balance = parseFloat(web3.utils.fromWei(balanceWei, 'ether'));
+            nonce = await web3.eth.getTransactionCount(buyerAddress);
+        } catch (error) {
+            console.log("Error fetching blockchain data:", error.message);
+        }
+    } else {
+        balance = Math.random() * 20; 
+        nonce = Math.floor(Math.random() * 50);
+    }
+
+    const buyerInvoices = invoices.filter(i => i.buyerAddress.toLowerCase() === buyerAddress.toLowerCase());
+    const settledCount = buyerInvoices.filter(i => i.status === 'settled').length;
+    const pendingCount = buyerInvoices.filter(i => i.status === 'pending' || i.status === 'funded').length;
+    
+    let score = 500;
+    let explanations = [];
+    
+    if (balance > parseFloat(amount) * 3) {
+        score += 150;
+        explanations.push({ factor: "High Liquidity (Balance > 3x Invoice)", impact: "+150", type: "positive" });
+    } else if (balance > parseFloat(amount)) {
+        score += 50;
+        explanations.push({ factor: "Sufficient Liquidity", impact: "+50", type: "positive" });
+    } else {
+        score -= 100;
+        explanations.push({ factor: "Low Liquidity (Balance < Invoice)", impact: "-100", type: "negative" });
+    }
+    
+    if (nonce > 10) {
+        score += 50;
+        explanations.push({ factor: "Active Wallet History", impact: "+50", type: "positive" });
+    } else if (nonce === 0) {
+        score -= 50;
+        explanations.push({ factor: "New/Inactive Wallet", impact: "-50", type: "negative" });
+    }
+    
+    if (settledCount > 0) {
+        score += settledCount * 30;
+        explanations.push({ factor: `Good Repayment History (${settledCount} settled)`, impact: `+${settledCount * 30}`, type: "positive" });
+    }
+    if (pendingCount > 2) {
+        score -= 50;
+        explanations.push({ factor: "High Pending Obligations", impact: "-50", type: "negative" });
+    }
+    
+    score = Math.max(300, Math.min(score, 900));
+    
+    let grade = 'D';
+    if (score >= 800) grade = 'A';
+    else if (score >= 600) grade = 'B';
+    else if (score >= 400) grade = 'C';
+    
+    return { score, grade, explanations };
+}
+
 // Create Invoice
 app.post("/api/invoices", async (req, res) => {
   try {
-    const { buyerAddress, amount, dueDate, invoiceNumber, description, riskScore, msmeAddress } = req.body;
+    const { buyerAddress, amount, dueDate, invoiceNumber, description, msmeAddress } = req.body;
+    
+    const user = users.find(u => u.address.toLowerCase() === (msmeAddress || "").toLowerCase());
+    if (!user || user.kycStatus !== 'verified') {
+        return res.status(403).json({ error: "KYC Verification required to create invoices." });
+    }
+
+    const aiRisk = await calculateAIRisk(buyerAddress, amount);
     
     const newInvoice = {
       id: `inv_${Date.now()}`,
@@ -250,7 +372,9 @@ app.post("/api/invoices", async (req, res) => {
       amount: parseFloat(amount) || 0,
       dueDate: new Date(dueDate).toISOString(),
       status: "pending",
-      riskScore: parseInt(riskScore) || 500,
+      riskScore: aiRisk.score,
+      riskGrade: aiRisk.grade,
+      riskExplanation: aiRisk.explanations,
       description: description || "",
       documentHash: `Qm${Math.random().toString(36).substring(2, 15)}`,
       createdAt: new Date().toISOString(),
@@ -258,8 +382,47 @@ app.post("/api/invoices", async (req, res) => {
     };
     
     invoices.push(newInvoice);
+
+    // Trigger Autonomous Trading Agents
+    let agentAutoFunded = false;
+    let agentInvestor = null;
     
-    // Update or create user
+    for (const invUser of users) {
+        if (invUser.type === 'investor' && invUser.agentConfig && invUser.agentConfig.active && invUser.kycStatus === 'verified') {
+            const conf = invUser.agentConfig;
+            const gradeMap = {'A': 4, 'B': 3, 'C': 2, 'D': 1};
+            const invGrade = gradeMap[aiRisk.grade] || 1;
+            const reqGrade = gradeMap[conf.minGrade] || 1;
+            
+            if (invGrade >= reqGrade && parseFloat(amount) <= conf.maxAmount) {
+                // Auto fund!
+                agentAutoFunded = true;
+                agentInvestor = invUser.address;
+                
+                newInvoice.status = 'funded';
+                newInvoice.updatedAt = new Date().toISOString();
+                
+                const investment = {
+                  id: `invest_${Date.now()}`,
+                  invoiceId: newInvoice.id,
+                  tokenId: newInvoice.tokenId,
+                  investorAddress: invUser.address.toLowerCase(),
+                  financingAmount: parseFloat(amount),
+                  interestRate: 12.5, // Default for agent
+                  status: 'active',
+                  createdAt: new Date().toISOString(),
+                  isAgentAction: true
+                };
+                investments.push(investment);
+                invUser.totalInvested += parseFloat(amount);
+                invUser.updatedAt = new Date().toISOString();
+                
+                break; // One agent funds it
+            }
+        }
+    }
+    
+    // Update or create user (should already exist due to KYC, but just in case)
     const userIndex = users.findIndex(u => u.address.toLowerCase() === newInvoice.msmeAddress);
     if (userIndex === -1) {
       users.push({
@@ -283,7 +446,9 @@ app.post("/api/invoices", async (req, res) => {
         required: false,
         simulated: true,
         message: "Demo mode - Invoice recorded in database only"
-      }
+      },
+      agentAutoFunded,
+      agentInvestor
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -302,6 +467,11 @@ app.post("/api/invest", async (req, res) => {
       investorAddress, 
       invoiceId 
     });
+    
+    let investor = users.find(u => u.address.toLowerCase() === investorAddress.toLowerCase());
+    if (!investor || investor.kycStatus !== 'verified') {
+        return res.status(403).json({ error: "KYC Verification required to invest." });
+    }
     
     // Find the invoice
     const invoiceIndex = invoices.findIndex(i => i.id === invoiceId);
@@ -342,7 +512,6 @@ app.post("/api/invest", async (req, res) => {
     investments.push(investment);
     
     // Update investor stats
-    let investor = users.find(u => u.address.toLowerCase() === investorAddress.toLowerCase());
     if (!investor) {
       investor = {
         address: investorAddress.toLowerCase(),
@@ -543,6 +712,7 @@ app.get("/api/portfolio/:address", (req, res) => {
       totalInvested: user.totalInvested || 0,
       totalReturns: user.totalReturns || 0,
       kycStatus: user.kycStatus || "pending",
+      agentConfig: user.agentConfig || null,
       joined: user.createdAt || new Date().toISOString()
     });
   } catch (error) {
